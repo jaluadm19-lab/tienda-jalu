@@ -1,0 +1,39 @@
+<!doctype html><html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="styles.css?v=5">
+<link rel="manifest" href="manifest.json"><meta name="theme-color" content="#7b4bc4"><title>Tienda</title><header><h1 id="titulo">Cargando…</h1><input id="q" type="search" placeholder="¿Qué estás buscando?"><a href="#carrito">Carrito (<span id="num">0</span>)</a></header>
+<div class="banner"><h2 id="bt">Lo nuevo y las ofertas, en un solo lugar</h2><p id="bx">Pide en línea y paga con Yape, Plin o transferencia.</p></div>
+<div id="chips"></div><p class="barra"><select id="cat" hidden></select><select id="ord" aria-label="Ordenar"><option value="">Novedades</option><option value="1">Menor precio</option><option value="-1">Mayor precio</option></select></p>
+<div id="lista" class="grid"></div>
+<div id="promo" class="banner" hidden><h2 id="pt"></h2><img id="pi" alt="Promoción" style="max-width:100%;border-radius:8px"></div>
+<section id="carrito"><h2>Tu carrito</h2><div id="carro"></div>
+<form id="f"><input name="nombre" placeholder="Nombre" required><input name="telefono" placeholder="Celular (solo números)" required>
+<select name="entrega"><option>Envío</option><option>Recojo</option></select><input name="direccion" placeholder="Dirección y referencia">
+<select name="metodo"><option>Yape</option><option>Plin</option><option>Transferencia</option><option>Coordinar por WhatsApp</option></select>
+<button>Confirmar pedido</button></form><p id="msg"></p></section>
+<section><h2>Sigue tu pedido</h2><form id="s"><input name="id" placeholder="Código PED-…" required><input name="telefono" placeholder="Celular" required><button>Consultar</button></form><p id="seg"></p></section>
+<a class="wa" id="wa">WhatsApp</a>
+<script src="comun.js"></script><script>
+let P=[],C={},car={},req=crypto.randomUUID();
+const precio=p=>Number(p.oferta)||Number(p.precio);
+function pintar(){const q=$('#q').value.toLowerCase(),o=+$('#ord').value;
+ let l=P.filter(p=>(p.nombre+p.marca+p.descripcion).toLowerCase().includes(q)&&(!$('#cat').value||p.categoria===$('#cat').value)).reverse();
+ if(o)l.sort((a,b)=>o*(precio(a)-precio(b)));
+ $('#chips').innerHTML=[...$('#cat').options].map(c=>`<button type="button" data-cat="${esc(c.value)}" class="${c.value===$('#cat').value?'on':''}">${esc(c.value||'Todo')}</button>`).join('');
+ $('#lista').innerHTML=l.map(p=>{const of=+p.oferta>0&&+p.oferta<+p.precio;return `<div class="card"><div class="foto">${p.foto?`<img src="${esc(p.foto.split('|')[0])}" alt="${esc(p.nombre)}" loading="lazy">`:'🛍️'}${of?`<em>-${Math.round(100-p.oferta*100/p.precio)}%</em>`:''}</div><small>${esc(p.marca)}</small><b>${esc(p.nombre)}</b><strong>${soles(precio(p))}</strong>${of?`<s>${soles(p.precio)}</s>`:''}<small>${p.stock>0?'Quedan '+esc(p.stock):'Sin stock'}</small><details><summary>Detalles</summary>${esc(p.descripcion)}</details><button data-id="${esc(p.id)}" ${p.stock>0?'':'disabled'}>${p.stock>0?'Agregar al carrito':'Agotado'}</button></div>`}).join('')||'No hay productos con ese filtro.';}
+function carro(){let t=0;$('#num').textContent=Object.values(car).reduce((a,b)=>a+b,0);$('#carro').innerHTML=Object.entries(car).map(([id,n])=>{const p=P.find(p=>p.id===id);t+=n*precio(p);return `<p>${esc(p.nombre)} <input type="number" min="0" max="${p.stock}" value="${n}" data-c="${esc(id)}"> ${soles(n*precio(p))}</p>`}).join('')+`<b>Subtotal ${soles(t)}</b><br>Envío: ${soles(C.envio||0)}`;}
+$('#lista').onclick=e=>{const id=e.target.dataset.id;if(!id)return;car[id]=Math.min((car[id]||0)+1,P.find(p=>p.id===id).stock);req=crypto.randomUUID();carro();};
+$('#carro').onchange=e=>{const id=e.target.dataset.c,n=Math.floor(+e.target.value);n>0?car[id]=n:delete car[id];req=crypto.randomUUID();carro();};
+$('#chips').onclick=e=>{const c=e.target.dataset.cat;if(c===undefined)return;$('#cat').value=c;pintar();};
+['q','cat','ord'].forEach(i=>$('#'+i).oninput=pintar);
+$('#f').onsubmit=async e=>{e.preventDefault();const b=e.submitter,d=Object.fromEntries(new FormData(e.target));b.disabled=true;
+ try{const r=await api({a:'pedir',reqId:req,...d,items:Object.entries(car).map(([id,n])=>({id,n}))});
+  const t=`Pedido ${r.id}\n${d.nombre} - ${d.telefono}\n${d.entrega} ${d.direccion}\nPago: ${d.metodo}\n`+r.items.map(i=>`${i.cantidad} x ${i.nombre} (${soles(i.precio)})`).join('\n')+`\nSubtotal: ${soles(r.subtotal)}\nEnvío: ${soles(r.envio)}\nTotal: ${soles(r.total)}`;
+  $('#msg').innerHTML=`Pedido ${esc(r.id)} guardado. ${C.yape?"Yape/Plin: "+esc(C.yape)+". ":""}<a href="https://wa.me/${esc(C.whatsapp)}?text=${encodeURIComponent(t)}" target="_blank">Enviar por WhatsApp</a>`;car={};req=crypto.randomUUID();carro();await cargar();
+ }catch(x){$('#msg').textContent=x.message}b.disabled=false;};
+$('#s').onsubmit=async e=>{e.preventDefault();try{const r=await api({a:'seguir',...Object.fromEntries(new FormData(e.target))});$('#seg').textContent=`${r.estado}. Pagado ${soles(r.pagado)} de ${soles(r.total)}. ${r.nota}`}catch(x){$('#seg').textContent=x.message}};
+async function cargar(){const r=await api({a:'catalogo'});P=r.productos;C=r.config;document.title=$('#titulo').textContent=C.tienda;
+ if(C.banner_titulo)$('#bt').textContent=C.banner_titulo;if(C.banner_texto)$('#bx').textContent=C.banner_texto;
+ $('#pt').textContent=C.promo_texto||'';$('#pi').hidden=!C.promo_imagen;if(C.promo_imagen)$('#pi').src=C.promo_imagen;$('#promo').hidden=!(C.promo_texto||C.promo_imagen);$('#wa').href='https://wa.me/'+C.whatsapp;
+ $('#cat').innerHTML='<option value="">Todas las categorías</option>'+[...new Set(P.map(p=>p.categoria))].map(c=>`<option>${esc(c)}</option>`).join('');pintar();carro();}
+cargar().catch(x=>$('#titulo').textContent=x.message);
+</script>
+<script src="extras.js"></script>
